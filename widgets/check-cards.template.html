@@ -1,0 +1,108 @@
+<div id="check-root">
+  <div class="viz-row" style="justify-content:space-between;align-items:baseline;gap:12px">
+    <h3 style="margin:0" id="check-heading"></h3>
+    <span class="text-small text-muted" id="check-updated"></span>
+  </div>
+  <div class="list" id="check-list"></div>
+</div>
+<style>
+#check-root{display:flex;flex-direction:column;gap:12px}
+#check-root .list{display:flex;flex-direction:column;gap:8px}
+#check-root .check-row{display:flex;flex-direction:column;gap:6px}
+#check-root .row-top{display:flex;gap:12px;align-items:baseline;justify-content:space-between}
+#check-root .row-bottom{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#check-root .check-title{font-weight:500;min-width:0}
+#check-root .actions{display:flex;gap:8px;flex:0 0 auto}
+</style>
+<script>
+const DATA = __DATA__;
+document.getElementById("check-heading").textContent = "⏰ " + DATA.heading + " · " + DATA.filter;
+document.getElementById("check-updated").textContent = "обновлено " + DATA.updated;
+const list = document.getElementById("check-list");
+const stored = (window.zcode && window.zcode.widgetState
+  && window.zcode.widgetState.modelContent) || {};
+const answers = Object.assign({}, (stored.answers && typeof stored.answers === "object")
+  ? stored.answers : {});
+
+function saveAnswers() {
+  if (window.zcode && window.zcode.setWidgetState) {
+    const pending = window.zcode.setWidgetState({ modelContent: { answers: answers } });
+    if (pending && pending.catch) pending.catch(() => {});
+  }
+}
+
+if (!DATA.checks.length) {
+  const empty = document.createElement("p");
+  empty.className = "text-small text-muted";
+  empty.textContent = "Проверок нет — красота.";
+  list.appendChild(empty);
+}
+
+for (const c of DATA.checks) {
+  const card = document.createElement("div");
+  card.className = "card check-row";
+
+  const top = document.createElement("div");
+  top.className = "row-top";
+  const question = document.createElement("span");
+  question.className = "check-title";
+  question.textContent = c.question;
+  const badge = document.createElement("span");
+  badge.className = "viz-badge text-small";
+  const at = String(c.check_at || "");
+  let shown = at;
+  if (at.length >= 10) {
+    const d = at.slice(0, 10).split("-");
+    const t = at.slice(11, 16);
+    shown = d[2] + "." + d[1] + (t ? " " + t : "");
+  }
+  badge.textContent = "📅 " + shown;
+  top.append(question, badge);
+
+  const bottom = document.createElement("div");
+  bottom.className = "row-bottom";
+  const meta = document.createElement("span");
+  meta.className = "text-small text-muted";
+  meta.textContent = (c.task_title || "задача id " + c.task_id) + (c.group ? " · " + c.group : "");
+  const actions = document.createElement("span");
+  actions.className = "actions";
+  if (c.status && c.status !== "pending") {
+    const label = document.createElement("span");
+    label.className = "text-small text-muted";
+    label.textContent = c.status === "failed" ? "❌ провалена" : "✅ " + c.status;
+    actions.appendChild(label);
+  } else if (Object.prototype.hasOwnProperty.call(answers, c.id)) {
+    actions.appendChild(note(answers[c.id]));
+  } else {
+    for (const val of [true, false]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sm";
+      b.textContent = val ? "✅ Да" : "❌ Нет";
+      b.addEventListener("click", () => {
+        answers[c.id] = val;
+        saveAnswers();
+        actions.replaceChildren(note(val));
+        if (window.zcode && window.zcode.sendFollowUpMessage) {
+          window.zcode.sendFollowUpMessage({
+            title: "Ответ на проверку",
+            prompt: "Ответ по проверке #" + c.id + ": " + (val ? "ДА" : "НЕТ")
+              + ". Зафиксируй ответ в трекере."
+          }).catch(() => {});
+        }
+      });
+      actions.appendChild(b);
+    }
+  }
+  bottom.append(meta, actions);
+  card.append(top, bottom);
+  list.appendChild(card);
+}
+
+function note(val) {
+  const n = document.createElement("span");
+  n.className = "text-small text-muted";
+  n.textContent = val ? "✅ отмечено: да" : "❌ отмечено: нет";
+  return n;
+}
+</script>

@@ -1,0 +1,440 @@
+<div id="board-root">
+  <div class="viz-row" style="justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap">
+    <h3 style="margin:0" id="list-heading"></h3>
+    <span class="viz-row" style="gap:8px;align-items:center">
+      <span class="viz-controls" id="view-toggle" role="group" aria-label="Вид списка"></span>
+      <span class="text-small text-muted" id="list-updated"></span>
+    </span>
+  </div>
+  <div class="viz-controls" id="filters" role="group" aria-label="Фильтр по проекту"></div>
+  <div class="viz-controls" id="status-filters" role="group" aria-label="Фильтр по статусу"></div>
+  <div class="list" id="task-list"></div>
+</div>
+<style>
+#board-root{display:flex;flex-direction:column;gap:12px;position:relative}
+#board-root .list{display:flex;flex-direction:column;gap:8px}
+#board-root .list.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){#board-root .list.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#board-root .list.grid{grid-template-columns:1fr}}
+#board-root .task-row{display:flex;flex-direction:column;gap:6px}
+#board-root .row-top{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#board-root .row-bottom{display:flex;gap:12px;align-items:center;justify-content:space-between}
+#board-root .task-title{font-weight:500;min-width:0}
+#board-root .status{flex:0 0 auto}
+#board-root .meta{display:inline-flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+#board-root .meta .sep{color:var(--muted-foreground)}
+#board-root .kv{display:inline-flex;gap:4px;align-items:baseline}
+#board-root .kv .k{color:var(--muted-foreground)}
+#board-root .kv .v{color:var(--foreground)}
+#board-root .gdot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+#board-root .task-desc{margin:0}
+#board-root .row-left{display:inline-flex;gap:8px;align-items:center;min-width:0}
+#board-root .idchip{border:0;font:inherit;line-height:1.4;font-variant-numeric:tabular-nums}
+#board-root .task-row.today{background:color-mix(in srgb, var(--yellow) 8%, var(--card))}
+#board-root .chip{max-width:180px}
+#board-root .chip-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#board-root .actions{display:flex;gap:8px;align-items:center;flex:0 0 auto}
+#board-root .dchip{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;
+  background:var(--muted);color:var(--foreground);font-size:12px;white-space:nowrap}
+#board-root .tip{position:absolute;z-index:9999;background:var(--popover);color:var(--popover-foreground);
+  border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;line-height:1.4;
+  max-width:280px;white-space:pre-line;pointer-events:none;box-shadow:0 4px 16px color-mix(in srgb, var(--foreground) 18%, transparent)}
+</style>
+<script>
+const DATA = __DATA__;
+const LABEL = {
+  backlog:{text:"📥 бэклог"},
+  active:{text:"🔥 активная"},
+  done:{text:"✅ готово"}
+};
+const GROUPS = [];
+for (const t of DATA.tasks) { if (!GROUPS.includes(t.group)) GROUPS.push(t.group); }
+const PALETTE = [
+  "var(--viz-series-1)", "var(--viz-series-2)", "var(--viz-series-3)",
+  "var(--viz-series-4)", "var(--viz-series-5)", "var(--viz-series-6)",
+  "var(--blue)", "var(--orange)", "var(--green)", "var(--red)",
+  "var(--purple)", "var(--yellow)"
+];
+const GCOLOR = new Map();
+GROUPS.forEach((g, i) => GCOLOR.set(g, PALETTE[i % PALETTE.length]));
+
+const presentIds = new Set(DATA.tasks.map(t => t.id));
+const STATUS_ORDER = ["backlog", "active", "done"];
+const PRESENT = STATUS_ORDER.filter(s => DATA.tasks.some(t => t.status === s));
+let currentStatus = null;
+
+const selected = new Set();
+let currentGroup = null;
+let todayOnly = false;
+const today = (() => {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+})();
+
+document.getElementById("list-heading").textContent = "🗂 " + DATA.heading + " · " + DATA.filter;
+document.getElementById("list-updated").textContent = "обновлено " + DATA.updated;
+const chips = document.getElementById("filters");
+const statusChips = document.getElementById("status-filters");
+const viewToggle = document.getElementById("view-toggle");
+const list = document.getElementById("task-list");
+let currentView = "rows";
+
+const tips = new Set();
+function hideAllTips() {
+  for (const hide of Array.from(tips)) hide();
+  tips.clear();
+}
+
+function attachTip(el, text) {
+  const rootEl = document.getElementById("board-root");
+  let tip = null;
+  function hide() {
+    if (tip) tip.remove();
+    tip = null;
+    tips.delete(hide);
+  }
+  function show() {
+    if (tip) return;
+    tip = document.createElement("div");
+    tip.className = "tip";
+    tip.textContent = text;
+    rootEl.appendChild(tip);
+    const r = el.getBoundingClientRect();
+    const rr = rootEl.getBoundingClientRect();
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = r.left - rr.left;
+    left = Math.max(0, Math.min(left, rootEl.clientWidth - w));
+    let top = r.top - rr.top - h - 8;
+    if (top < 0) top = r.bottom - rr.top + 8;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+    tips.add(hide);
+  }
+  el.addEventListener("mouseenter", show);
+  el.addEventListener("mouseleave", hide);
+  el.addEventListener("click", () => { if (tip) hide(); else show(); });
+}
+
+window.addEventListener("scroll", hideAllTips, true);
+window.addEventListener("resize", hideAllTips);
+window.addEventListener("blur", hideAllTips);
+
+function fmtDate(s) {
+  if (!s) return "";
+  const d = String(s).slice(0, 10).split("-");
+  return d[2] + "." + d[1];
+}
+
+function fmtAt(at) {
+  if (!at) return "";
+  const s = String(at);
+  const d = s.slice(0, 10).split("-");
+  const t = s.slice(11, 16);
+  return d[2] + "." + d[1] + (t ? " " + t : "");
+}
+
+function copyText(text) {
+  return new Promise(resolve => {
+    const fallback = () => {
+      try {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.top = "-1000px";
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        area.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        area.remove();
+        resolve(!!ok);
+      } catch (err) {
+        resolve(false);
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => resolve(true)).catch(fallback);
+    } else {
+      fallback();
+    }
+  });
+}
+
+function makeCard(t) {
+  const card = document.createElement("div");
+  card.className = "card task-row";
+  if (t.start_date === today) card.classList.add("today");
+
+  const top = document.createElement("div");
+  top.className = "row-top";
+
+  const check = document.createElement("label");
+  check.className = "form-check";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.className = "form-check-input";
+  input.dataset.taskId = String(t.id);
+  input.checked = selected.has(t.id);
+  input.setAttribute("aria-label", "Выбрать задачу: " + t.title);
+  const title = document.createElement("span");
+  title.className = "form-check-label task-title";
+  title.textContent = t.title;
+  check.append(input, title);
+
+  const idChip = document.createElement("button");
+  idChip.type = "button";
+  idChip.className = "dchip idchip cursor-interaction";
+  idChip.textContent = String(t.id);
+  idChip.setAttribute("aria-label", "Скопировать id задачи " + t.id);
+  idChip.setAttribute("title", "Скопировать id");
+  idChip.addEventListener("click", () => {
+    const flash = (text) => {
+      idChip.textContent = text;
+      setTimeout(() => { idChip.textContent = String(t.id); }, 900);
+    };
+    copyText(String(t.id)).then(ok => flash(ok ? "✓" : "—"));
+  });
+
+  const left = document.createElement("span");
+  left.className = "row-left";
+  left.append(check, idChip);
+
+  const st = LABEL[t.status] || {text:t.status};
+  const status = document.createElement("span");
+  status.className = "viz-badge status text-small";
+  status.textContent = st.text;
+  top.append(left, status);
+
+  const bottom = document.createElement("div");
+  bottom.className = "row-bottom";
+  const meta = document.createElement("span");
+  meta.className = "text-small text-muted meta";
+  const gdot = document.createElement("span");
+  gdot.className = "gdot";
+  gdot.style.background = GCOLOR.get(t.group) || "var(--muted-foreground)";
+  const metaText = document.createElement("span");
+  metaText.textContent = t.group;
+  meta.append(gdot, metaText);
+
+  const sep = () => {
+    const el = document.createElement("span");
+    el.className = "sep";
+    el.textContent = "·";
+    meta.appendChild(el);
+  };
+  const kv = (key, value) => {
+    const wrap = document.createElement("span");
+    wrap.className = "kv";
+    const k = document.createElement("span");
+    k.className = "k";
+    k.textContent = key;
+    const v = document.createElement("span");
+    v.className = "v";
+    v.textContent = value;
+    wrap.append(k, v);
+    meta.appendChild(wrap);
+  };
+  const addDate = (text) => {
+    const chip = document.createElement("span");
+    chip.className = "dchip";
+    chip.textContent = text;
+    meta.appendChild(chip);
+  };
+  sep();
+  kv("владелец:", t.owner);
+  if (t.assignee) { sep(); kv("исполнитель:", t.assignee); }
+  if (t.start_date) addDate("▶ старт " + fmtDate(t.start_date));
+  if (t.deadline) addDate("⏳ дедлайн " + fmtDate(t.deadline));
+  const right = document.createElement("span");
+  right.className = "actions";
+  if (t.checks && t.checks.length) {
+    const checkIds = t.checks.map(c => c.id);
+    const badge = document.createElement("button");
+    badge.type = "button";
+    badge.className = "viz-badge text-small idchip cursor-interaction";
+    const badgeText = "⏰ #" + checkIds.join(", #");
+    badge.textContent = badgeText;
+    const details = t.checks.map(c => "#" + c.id + " · " + fmtAt(c.check_at) + " — " + c.question).join("\n");
+    badge.setAttribute("aria-label", details);
+    badge.setAttribute("title", "Скопировать id проверки");
+    attachTip(badge, details);
+    badge.addEventListener("click", () => {
+      copyText(checkIds.join(", ")).then(ok => {
+        badge.textContent = ok ? "✓" : "—";
+        setTimeout(() => { badge.textContent = badgeText; }, 900);
+      });
+    });
+    right.appendChild(badge);
+  }
+  bottom.append(meta, right);
+  card.append(top, bottom);
+
+  if (t.desc) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "btn btn-ghost btn-xs";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.textContent = "описание ▸";
+    const desc = document.createElement("span");
+    desc.className = "text-small text-muted task-desc";
+    desc.textContent = t.desc;
+    desc.hidden = true;
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", open ? "false" : "true");
+      toggle.textContent = open ? "описание ▸" : "описание ▾";
+      desc.hidden = open;
+    });
+    right.appendChild(toggle);
+    card.append(desc);
+  }
+  return card;
+}
+
+function render() {
+  hideAllTips();
+  chips.replaceChildren();
+  const addChip = (label, value) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-sm chip";
+    b.setAttribute("aria-label", label);
+    const pressed = value === "__today__" ? todayOnly : (!todayOnly && currentGroup === value);
+    b.setAttribute("aria-pressed", pressed ? "true" : "false");
+    const text = document.createElement("span");
+    text.className = "chip-label";
+    text.textContent = label;
+    b.appendChild(text);
+    attachTip(b, label);
+    b.addEventListener("click", () => {
+      if (value === "__today__") { todayOnly = true; currentGroup = null; }
+      else { todayOnly = false; currentGroup = value; }
+      render(); save();
+    });
+    chips.appendChild(b);
+  };
+  addChip("Все", null);
+  addChip("📅 Сегодня", "__today__");
+  for (const g of GROUPS) addChip(g, g);
+
+  statusChips.replaceChildren();
+  const addStatus = (label, value) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-sm";
+    b.textContent = label;
+    b.setAttribute("aria-pressed", currentStatus === value ? "true" : "false");
+    b.addEventListener("click", () => { currentStatus = value; render(); save(); });
+    statusChips.appendChild(b);
+  };
+  addStatus("Все", null);
+  for (const s of PRESENT) addStatus((LABEL[s] || {text:s}).text, s);
+
+  viewToggle.replaceChildren();
+  const addView = (label, icon, value) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn btn-sm";
+    b.setAttribute("aria-pressed", currentView === value ? "true" : "false");
+    b.setAttribute("aria-label", label);
+    b.setAttribute("data-tooltip", label);
+    const i = document.createElement("i");
+    i.setAttribute("data-lucide", icon);
+    i.setAttribute("aria-hidden", "true");
+    b.appendChild(i);
+    b.addEventListener("click", () => { currentView = value; render(); save(); });
+    viewToggle.appendChild(b);
+  };
+  addView("строки", "list", "rows");
+  addView("карточки", "layout-grid", "cards");
+  if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
+
+  list.className = currentView === "cards" ? "list grid" : "list";
+
+  list.replaceChildren();
+  const items = DATA.tasks.filter(t =>
+    (todayOnly ? (t.start_date === today) : (currentGroup === null || t.group === currentGroup))
+    && (currentStatus === null || t.status === currentStatus));
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "text-small text-muted";
+    empty.textContent = "Здесь пока пусто.";
+    list.appendChild(empty);
+  }
+  for (const t of items) list.appendChild(makeCard(t));
+}
+
+let saving = false;
+
+function save() {
+  const ids = Array.from(selected);
+  const snapshot = { selected: ids, group: currentGroup, today: todayOnly,
+                     status: currentStatus, view: currentView };
+  if (window.zcode && window.zcode.setWidgetState) {
+    saving = true;
+    try {
+      const pending = window.zcode.setWidgetState({ modelContent: snapshot, privateContent: snapshot });
+      if (pending && pending.catch) pending.catch(() => {});
+    } finally {
+      saving = false;
+    }
+  }
+}
+
+function applyState(state) {
+  if (!state || typeof state !== "object") return false;
+  let changed = false;
+  if (Array.isArray(state.selected)) {
+    const next = new Set(state.selected.map(Number)
+      .filter(id => Number.isFinite(id) && presentIds.has(id)));
+    const same = next.size === selected.size
+      && Array.from(next).every(id => selected.has(id));
+    if (!same) {
+      selected.clear();
+      for (const id of next) selected.add(id);
+      changed = true;
+    }
+  }
+  if (state.group === null) {
+    if (currentGroup !== null) { currentGroup = null; changed = true; }
+  } else if (typeof state.group === "string" && GROUPS.includes(state.group)) {
+    if (currentGroup !== state.group) { currentGroup = state.group; changed = true; }
+  }
+  if (state.today === true) {
+    if (!todayOnly) { todayOnly = true; currentGroup = null; changed = true; }
+  } else if (state.today === false) {
+    if (todayOnly) { todayOnly = false; changed = true; }
+  }
+  if (state.status === null || state.status === "") {
+    if (currentStatus !== null) { currentStatus = null; changed = true; }
+  } else if (typeof state.status === "string" && PRESENT.includes(state.status)) {
+    if (currentStatus !== state.status) { currentStatus = state.status; changed = true; }
+  }
+  if (state.view === "cards" || state.view === "rows") {
+    if (currentView !== state.view) { currentView = state.view; changed = true; }
+  }
+  return changed;
+}
+
+list.addEventListener("change", e => {
+  if (!e.target || e.target.type !== "checkbox") return;
+  const id = Number(e.target.dataset.taskId);
+  if (e.target.checked) selected.add(id); else selected.delete(id);
+  save();
+});
+
+window.addEventListener("zcode:set_globals", e => {
+  if (saving) return;
+  const g = e.detail && e.detail.globals;
+  if (g && g.widgetState && applyState(g.widgetState.modelContent)) render();
+});
+
+if (window.zcode && window.zcode.widgetState) applyState(window.zcode.widgetState.modelContent);
+let pruned = false;
+for (const id of Array.from(selected)) {
+  if (!presentIds.has(id)) { selected.delete(id); pruned = true; }
+}
+render();
+if (pruned) save();
+</script>
