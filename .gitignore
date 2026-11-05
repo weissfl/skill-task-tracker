@@ -1,3 +1,6 @@
 widgets/out/
 widgets/__pycache__/
 widgets/.build.lock
+
+# local helper, not part of the skill
+sync.sh

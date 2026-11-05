@@ -47,6 +47,7 @@ OpenAPI schema: /openapi.json
 ```
 
 - On any API work consult `/openapi.json`; do not keep the API in memory.
+- Completed tasks are not shown by default: a task list without `status` already omits `done`; pass `status=all` only on an explicit user request for completed tasks.
 - Key: `tt_key` at the workspace root; derived keys — `keys/tt_key_<name>`.
 - Time zones: task dates and `check_at` use server-local time equal to the host time zone; timestamps (`created_at`, `updated_at`, `completed_at`, `generated_at`) are UTC without offset.
 - Deletion is soft (mark + hide); tasks have restore. Key management and some operations require a full-access key — exact requirements in `/openapi.json`.
