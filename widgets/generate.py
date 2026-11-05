@@ -383,7 +383,7 @@ def job_morning():
                 task_ids.append(item["id"])
     for item in (inbox.get("due_checks") or {}).get("items", []):
         check_ids.append(item["id"])
-    return [job_tasks(ids=task_ids, filter_label="инбокс внимания"),
+    return [job_tasks(ids=task_ids, filter_label="Inbox"),
             job_checks(ids=check_ids, include_answered=False)]
 
 
