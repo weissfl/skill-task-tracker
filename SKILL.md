@@ -57,7 +57,7 @@ START_visualization
 ### Visualization — ZCode harness only
 
 - By default, render task lists and check lists as widgets via this tool; plain text is the fallback for when the tool fails, not the norm.
-- Tool: `widgets/generate.py` in this skill's directory. Commands: `morning`, `backlog`, `active`, `skills`, `all`, `tasks` (filters `--status`, `--group`, `--today`, `--include-done`, `--has-check`, `--has-deadline`, `--filter`), `checks` (`--due`, `--all-checks`).
+- Tool: `widgets/generate.py` in this skill's directory. Commands: `morning`, `backlog`, `active`, `skills`, `all`, `tasks` (filters `--status`, `--group` (name or id), `--today`, `--include-done`, `--has-check`, `--has-deadline`, `--filter`), `checks` (`--due`, `--all-checks`).
 - Run: `TRACKER_KEY=<path to tt_key at the workspace root> python widgets/generate.py <command> --viz-dir <current session's visualization directory from the harness context>`. Without `--viz-dir`: env `VIZ_DIR`, then auto mode (may pick a past session — verify the render).
 - After generation, emit a `::visualize{"path":"<absolute file path>"}` reference on its own line. A Markdown link does not render the widget.
 - If the widget did not render — rerun with an explicit `--viz-dir` of the current session.

@@ -6,7 +6,7 @@
   python generate.py active
   python generate.py skills
   python generate.py all
-  python generate.py tasks [--status ...] [--group ...] [--today]
+  python generate.py tasks [--status ...] [--group <имя|id> ...] [--today]
                            [--include-done] [--has-check] [--has-deadline] [--filter "..."]
   python generate.py checks [--due] [--all-checks]
   любая команда принимает --viz-dir <путь>
@@ -275,11 +275,17 @@ def build_task_payload(entities, *, status="", group=None, today_only=False,
             "check_at": c["check_at"], "status": c["status"]})
     group_ids = None
     if group:
-        roots = [g["id"] for g in groups.values() if g["name"] == group]
+        if group.isdigit():
+            gid = int(group)
+            roots = [gid] if gid in groups else []
+        else:
+            roots = [g["id"] for g in groups.values() if g["name"] == group]
         if not roots:
-            raise SystemExit("Группа не найдена: " + group)
+            raise SystemExit("Группа не найдена: " + group +
+                             " (имя или числовой id)")
         if len(roots) > 1:
-            raise SystemExit("Неоднозначная группа: " + group + " — уточните по id")
+            raise SystemExit("Неоднозначная группа: " + group +
+                             " — укажите id: " + ", ".join(map(str, roots)))
         group_ids = subtree_ids(groups, roots[0])
     today = datetime.date.today().isoformat()
 
@@ -437,7 +443,7 @@ def main():
     parser.add_argument("kind", choices=["morning", "backlog", "active", "skills",
                                          "all", "tasks", "checks"])
     parser.add_argument("--status", default="")
-    parser.add_argument("--group", default="")
+    parser.add_argument("--group", default="", help="имя группы или её числовой id")
     parser.add_argument("--today", action="store_true")
     parser.add_argument("--include-done", action="store_true")
     parser.add_argument("--has-check", action="store_true")
