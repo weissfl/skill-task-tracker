@@ -79,6 +79,10 @@ START_working-patterns
    `TRIGGER: "inbox", "what needs attention" → ACTION: GET /api/inbox; sections: due checks, starting today, overdue, due today → GOAL: the full attention picture in one reply.`
 6. **Dead end**
    `TRIGGER: 401, API unreachable, retries exhausted → ACTION: stop, no workarounds → GOAL: a dead-end report: what was tried, what blocks it, what is needed from the user.`
+7. **Closing a task**
+   `TRIGGER: the user's direct word that the task is done → ACTION: assemble the "Summary" block from the context (if none — one question); GET the task; PATCH in one request: description = current description + the "Summary" block, status=done → GOAL: the task is done, with the Summary in its description.`
+
+The "Summary" block appended to the description: **Decision** — what was done and how; **Rationale** — why this way, including rejected alternatives; **Problems** — what got in the way and how it was worked around; **Deviations** — assumptions and compromises against the original scope; omit empty items.
 END_working-patterns
 
 START_tactical-freedom
