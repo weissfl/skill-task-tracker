@@ -79,9 +79,9 @@ START_working-patterns
 6. **Dead end**
    `TRIGGER: 401 / API unreachable / retries exhausted → ACTION: stop, no workarounds → GOAL: dead-end report — tried, blocked, needed from the user.`
 7. **Closing a task**
-   `TRIGGER: the user's direct "done" → ACTION: assemble the Summary block from the context (none — one question); GET the task; PATCH — description = current + Summary, status=done → GOAL: done, Summary in the description.`
+   `TRIGGER: the user's direct "done" → ACTION: work context present (the agent did the work, or the user supplied details) — GET the task; PATCH — description = current + Summary, status=done; no work context — PATCH status=done alone, without questions → GOAL: the task is done; Summary only when there is something to record.`
 
-The "Summary" block: **Decision** — what and how; **Rationale** — why this way, rejected alternatives included; **Problems** — blockers and workarounds; **Deviations** — assumptions and compromises vs scope; omit empty items.
+The "Summary" block: **Decision** — what and how; **Rationale** — why this way, rejected alternatives included; **Problems** — blockers and workarounds; **Deviations** — assumptions and compromises vs scope; omit empty items. The block is written only when work context exists; its absence never blocks closing.
 END_working-patterns
 
 START_tactical-freedom
